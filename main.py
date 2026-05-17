@@ -107,6 +107,21 @@ def draw_end_overlay(screen, title_font, body_font, title_text, title_color):
     screen.blit(hint_surface, hint_rect)
 
 
+def draw_pause_overlay(screen, title_font, body_font):
+    """Overlay shown while the game is paused."""
+    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+    overlay.fill(OVERLAY_RGBA)
+    screen.blit(overlay, (0, 0))
+
+    title_surface = title_font.render("PAUSED", True, TITLE_COLOR)
+    title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 18))
+    screen.blit(title_surface, title_rect)
+
+    hint_surface = body_font.render("Press SPACE to resume — Press ESC to exit", True, TITLE_COLOR)
+    hint_rect = hint_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 36))
+    screen.blit(hint_surface, hint_rect)
+
+
 def main():
     pygame.init()
 
@@ -126,6 +141,10 @@ def main():
     maze = None
     player = None
     enemy = None
+
+    # Pause state: when True, game updates are suspended and a pause overlay is shown.
+    paused = False
+    pause_start_ticks = 0
 
     collected_coins = 0
     game_lost = False
@@ -166,26 +185,45 @@ def main():
                         escaped_all_levels = False
                         level_start_ticks = pygame.time.get_ticks()
 
+                # Toggle pause during play with SPACE. When paused, timer stops.
+                elif not in_menu and event.key == pygame.K_SPACE:
+                    # Only toggle if a level is active
+                    if maze is not None and not game_lost and not escaped_all_levels:
+                        if not paused:
+                            paused = True
+                            pause_start_ticks = pygame.time.get_ticks()
+                        else:
+                            # Unpausing: shift start time forward so elapsed excludes pause.
+                            now = pygame.time.get_ticks()
+                            level_start_ticks += now - pause_start_ticks
+                            paused = False
+
+                # Press ESC to immediately exit the game.
+                elif event.key == pygame.K_ESCAPE:
+                    running = False
+
         if not in_menu and maze is not None and not game_lost and not escaped_all_levels:
-            keys = pygame.key.get_pressed()
-            player.update(keys, maze)
+            # When paused, skip game updates (movement, enemy, coin checks).
+            if not paused:
+                keys = pygame.key.get_pressed()
+                player.update(keys, maze)
 
-            if maze.collect_coin(player.row, player.col):
-                collected_coins += 1
+                if maze.collect_coin(player.row, player.col):
+                    collected_coins += 1
 
-            enemy.update(maze, player.row, player.col)
+                enemy.update(maze, player.row, player.col)
 
-            if (player.row, player.col) == (enemy.row, enemy.col):
-                game_lost = True
-            elif maze.all_coins_collected() and maze.is_exit(player.row, player.col):
-                if current_level < FINAL_LEVEL:
-                    # Next level: new maze, more difficulty.
-                    current_level += 1
-                    maze, player, enemy = create_new_game(current_level)
-                    collected_coins = 0
-                    level_start_ticks = pygame.time.get_ticks()
-                else:
-                    escaped_all_levels = True
+                if (player.row, player.col) == (enemy.row, enemy.col):
+                    game_lost = True
+                elif maze.all_coins_collected() and maze.is_exit(player.row, player.col):
+                    if current_level < FINAL_LEVEL:
+                        # Next level: new maze, more difficulty.
+                        current_level += 1
+                        maze, player, enemy = create_new_game(current_level)
+                        collected_coins = 0
+                        level_start_ticks = pygame.time.get_ticks()
+                    else:
+                        escaped_all_levels = True
 
         # ----- Drawing -----
         if in_menu:
@@ -222,6 +260,10 @@ def main():
                     "YOU ESCAPED ALL LEVELS!",
                     WIN_COLOR,
                 )
+
+            # If paused, draw the pause overlay on top of the scene.
+            if paused:
+                draw_pause_overlay(screen, end_title_font, end_body_font)
 
         pygame.display.flip()
 
